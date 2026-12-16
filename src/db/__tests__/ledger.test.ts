@@ -1,5 +1,6 @@
 import type { SQLInputValue } from 'node:sqlite'
 import { useAppStore } from '../../store/useAppStore'
+import { localDate } from '../../utils/dates'
 import { detailsKey, getDetails } from '../../utils/transactionDetails'
 import { getDatabase, migrate } from '../database'
 import { createRepositories } from '../repositories'
@@ -108,6 +109,57 @@ test('budgets, recurring rules and settings round-trip without posting a transac
   expect(state().budgets).toContainEqual({ ...budget, id: budgetId })
   expect(state().recurringRules).toContainEqual({ ...rule, id: ruleId })
   expect(balances()).toEqual([0, 0, 0, 0])
+})
+
+const bill = {
+  type: 'expense', accountId: 2, toAccountId: null, categoryId: 5,
+  note: 'Wi-Fi', amountPaise: 49950, active: true, frequency: 'monthly', nextDate: '2026-01-31',
+} as const
+
+test('paying a bill once per due date debits the chosen account and preserves the schedule', async () => {
+  const rules = actions.recurringRules
+  const id = await rules.create(bill)
+  const current = () => state().recurringRules.find((rule) => rule.id === id)!
+  const [first] = await Promise.all([
+    rules.markPaid(id, bill.nextDate),
+    expect(rules.markPaid(id, bill.nextDate)).rejects.toThrow(/no longer due/),
+  ])
+  expect(state().transactions).toEqual([{
+    id: first, date: localDate(), type: 'expense', accountId: 2, toAccountId: null,
+    categoryId: 5, amountPaise: 49950, note: 'Wi-Fi',
+  }])
+  expect(balances()).toEqual([0, -49950, 0, 0])
+  expect(current().nextDate).toBe('2026-02-28')
+
+  await rules.update(id, { ...current(), amountPaise: 50000 })
+  await load()
+  const second = await rules.markPaid(id, current().nextDate)
+  expect(current().nextDate).toBe('2026-03-31')
+  expect(balances()).toEqual([0, -99950, 0, 0])
+  await rules.remove(id)
+  await actions.transactions.remove(first)
+  await actions.transactions.remove(second)
+})
+
+test('inactive bills cannot be paid and a failed schedule update rolls back the expense', async () => {
+  const rules = actions.recurringRules
+  const id = await rules.create({ ...bill, active: false })
+  await expect(rules.markPaid(id, bill.nextDate)).rejects.toThrow(/no longer due/)
+  await rules.update(id, bill)
+
+  const db = await getDatabase()
+  await db.execAsync(`CREATE TEMP TRIGGER fail_schedule BEFORE UPDATE ON recurring_rules
+    BEGIN SELECT RAISE(ABORT, 'Schedule failed'); END;`)
+  try {
+    await expect(rules.markPaid(id, bill.nextDate)).rejects.toThrow(/Schedule failed/)
+    await load()
+    expect(state().transactions).toEqual([])
+    expect(balances()).toEqual([0, 0, 0, 0])
+    expect(state().recurringRules).toContainEqual({ id, ...bill })
+  } finally {
+    await db.execAsync('DROP TRIGGER fail_schedule')
+    await rules.remove(id)
+  }
 })
 
 test('repayments cannot exceed principal and follow debt deletion', async () => {

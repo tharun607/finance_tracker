@@ -1,7 +1,9 @@
 import { create } from 'zustand'
 import { getDatabase } from '../db/database'
 import { createRepositories, type Draft, type Repositories } from '../db/repositories'
-import type { Debt, Transaction } from '../types'
+import type { Debt, RecurringRule, Transaction } from '../types'
+import { localDate } from '../utils/dates'
+import { advanceRule } from '../utils/recurrence'
 import {
   detailsKey,
   normalizeTags,
@@ -32,6 +34,7 @@ const initial: Data = {
 }
 
 const allKeys = Object.keys(initial) as Key[]
+const ruleDayKey = (id: number) => `recurring-day:${id}`
 
 type EntryDetails = { method: PaymentMethod; tags: string[]; loan?: Loan }
 
@@ -76,7 +79,10 @@ function makeActions(run: <T>(operation: (db: Repositories) => Promise<T>, keys:
   }
 
   // Serialize the whole SQLite transaction, then publish one coherent store refresh.
-  function writeLedger<T>(operation: (db: Repositories) => Promise<T>) {
+  function writeLedger<T>(
+    operation: (db: Repositories) => Promise<T>,
+    keys: Key[] = ['transactions', 'accounts', 'settings', 'debts', 'debtRepayments'],
+  ) {
     return run(async (db) => {
       const connection = await getDatabase()
       let result!: T
@@ -84,7 +90,7 @@ function makeActions(run: <T>(operation: (db: Repositories) => Promise<T>, keys:
         result = await operation(db)
       })
       return result
-    }, ['transactions', 'accounts', 'settings', 'debts', 'debtRepayments'])
+    }, keys)
   }
 
   function save(input: Draft<Transaction>, details?: EntryDetails, id?: number) {
@@ -123,7 +129,40 @@ function makeActions(run: <T>(operation: (db: Repositories) => Promise<T>, keys:
         }),
     },
     budgets: mutations((db) => db.budgets, 'budgets'),
-    recurringRules: mutations((db) => db.recurringRules, 'recurringRules'),
+    recurringRules: {
+      create: (input: Draft<RecurringRule>) => run((db) => db.recurringRules.create(input), ['recurringRules']),
+      update: (id: number, input: Draft<RecurringRule>) =>
+        writeLedger(async (db) => {
+          const old = await db.recurringRules.get(id)
+          if (old?.nextDate !== input.nextDate || old.frequency !== input.frequency) {
+            await db.settings.remove(ruleDayKey(id))
+          }
+          await db.recurringRules.update(id, input)
+        }, ['recurringRules', 'settings']),
+      remove: (id: number) =>
+        writeLedger(async (db) => {
+          await db.settings.remove(ruleDayKey(id))
+          await db.recurringRules.remove(id)
+        }, ['recurringRules', 'settings']),
+      markPaid: (id: number, expectedNextDate: string) =>
+        writeLedger(async (db) => {
+          const rule = await db.recurringRules.get(id)
+          if (!rule?.active || rule.type !== 'expense' || rule.nextDate !== expectedNextDate) {
+            throw new Error('This bill is no longer due on the selected date.')
+          }
+          const key = ruleDayKey(id)
+          const savedDay = await db.settings.get(key)
+          const { nextDate, preferredDay } = advanceRule(rule, savedDay)
+          const { accountId, categoryId, amountPaise, note } = rule
+          const transactionId = await db.transactions.create({
+            type: 'expense', accountId, categoryId, amountPaise, note, toAccountId: null, date: localDate(),
+          })
+          await db.recurringRules.update(id, { ...rule, nextDate })
+          if (preferredDay) await db.settings.set(key, preferredDay)
+          else if (savedDay) await db.settings.remove(key)
+          return transactionId
+        }, ['transactions', 'accounts', 'recurringRules', 'settings']),
+    },
     debts: mutations((db) => db.debts, 'debts', 'debtRepayments'),
     debtRepayments: mutations((db) => db.debtRepayments, 'debtRepayments'),
     splitGroups: mutations((db) => db.splitGroups, 'splitGroups', 'splitExpenses'),

@@ -7,7 +7,9 @@ import { IconButton, Label, Sheet, Touchable } from './ui'
 
 const weekdays = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']
 
-export function DatePicker({ value, onChange }: { value: string; onChange: (date: string) => void }) {
+export function DatePicker({ value, onChange, title = 'Transaction date' }: {
+  value: string; onChange: (date: string) => void; title?: string
+}) {
   const colors = useTheme()
   const [month, setMonth] = useState<Date | null>(null)
   const today = localDate()
@@ -89,7 +91,7 @@ export function DatePicker({ value, onChange }: { value: string; onChange: (date
         <Ionicons name="chevron-down" size={14} color={colors.muted} />
       </Touchable>
       {month && (
-        <Sheet title="Transaction date" onClose={() => setMonth(null)}>
+        <Sheet title={title} onClose={() => setMonth(null)}>
           {calendar(month)}
           <Touchable style={[styles.pill, { backgroundColor: colors.tint }]} onPress={() => select(today)}>
             <Label variant="label" color={colors.primary}>Today</Label>
