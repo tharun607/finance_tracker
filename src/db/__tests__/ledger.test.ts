@@ -1,5 +1,6 @@
 import type { SQLInputValue } from 'node:sqlite'
 import { useAppStore } from '../../store/useAppStore'
+import { detailsKey, getDetails } from '../../utils/transactionDetails'
 import { getDatabase, migrate } from '../database'
 import { createRepositories } from '../repositories'
 
@@ -143,4 +144,87 @@ test('group edits cannot invalidate saved splits', async () => {
   ).rejects.toThrow()
   await actions.splitGroups.remove(groupId)
   expect(state().splitExpenses).toEqual([])
+})
+
+const lunch = {
+  type: 'expense',
+  accountId: 1,
+  categoryId: 1,
+  toAccountId: null,
+  amountPaise: 20450,
+  date,
+  note: 'Lunch #2',
+} as const
+
+test('saving, editing and removing a shared expense keeps one linked loan and restores balances', async () => {
+  const settings = state().settings
+  const id = await actions.transactions.save(lunch, {
+    method: 'NetBanking',
+    tags: ['#food', 'Hostel', 'FOOD'],
+    loan: { person: ' Ravi ', amountPaise: 10000 },
+  })
+  await load()
+  const [tx] = state().transactions
+  const [debt] = state().debts
+  expect(tx).toEqual({ id, ...lunch })
+  expect(debt).toMatchObject({ type: 'lent', amountPaise: 10000, person: 'Ravi', date })
+  expect(getDetails(state().settings, tx, 'bank')).toEqual({
+    method: 'NetBanking', tags: ['food', 'Hostel'], debtId: debt.id,
+  })
+  expect(balances()).toEqual([-20450, 0, 0, 0])
+
+  const edit = { ...lunch, date: '2026-03-02', accountId: 2, amountPaise: 21000 }
+  await actions.transactions.save(edit, {
+    method: 'Cash', tags: [], loan: { person: 'Ravi', amountPaise: edit.amountPaise },
+  }, id)
+  expect(state().debts).toEqual([{ ...debt, amountPaise: edit.amountPaise, date: edit.date }])
+  expect(balances()).toEqual([0, -21000, 0, 0])
+  await actions.transactions.remove(id)
+  expect(state().settings).toEqual(settings)
+  expect(state().debts).toEqual([])
+  expect(balances()).toEqual([0, 0, 0, 0])
+})
+
+test('failed loan writes roll back the posting and edits cannot erase repayments', async () => {
+  const details = { method: 'UPI' as const, tags: ['trip'] }
+  const loan = { person: 'Anu', amountPaise: 20000 }
+  await expect(actions.transactions.save({ ...lunch, amountPaise: 100 }, { ...details, loan }))
+    .rejects.toThrow(/expense total/)
+  await load()
+  expect(state().transactions).toEqual([])
+  expect(balances()).toEqual([0, 0, 0, 0])
+
+  const id = await actions.transactions.save(lunch, { ...details, loan })
+  const debtId = state().debts[0].id
+  const repayment = await actions.debtRepayments.create({ debtId, date, amountPaise: 2500 })
+  await expect(actions.transactions.save({ ...lunch, accountId: 2 }, details, id))
+    .rejects.toThrow(/repayments/)
+  await expect(actions.transactions.remove(id)).rejects.toThrow(/repayments/)
+  await load()
+  expect(state().debtRepayments).toHaveLength(1)
+  expect(balances()).toEqual([-20450, 0, 0, 0])
+  await actions.debtRepayments.remove(repayment)
+  await actions.transactions.save(lunch, details, id)
+  expect(state().debts).toEqual([])
+  expect(getDetails(state().settings, state().transactions[0], 'bank').debtId).toBeUndefined()
+  await actions.transactions.remove(id)
+  expect(state().settings[detailsKey(id)]).toBeUndefined()
+})
+
+test('converting a linked expense to a transfer clears the loan and reconciles both accounts', async () => {
+  const id = await actions.transactions.save(lunch, {
+    method: 'UPI', tags: [], loan: { person: 'Sam', amountPaise: lunch.amountPaise },
+  })
+  const transfer = {
+    ...lunch, type: 'transfer', categoryId: null, accountId: 2, toAccountId: 3,
+  } as const
+  await actions.transactions.save(transfer, { method: 'Cash', tags: ['trip'] }, id)
+  await load()
+  expect(state().debts).toEqual([])
+  expect(getDetails(state().settings, state().transactions[0], 'cash')).toEqual({
+    method: 'Cash', tags: ['trip'], debtId: undefined,
+  })
+  expect(balances()).toEqual([0, -lunch.amountPaise, lunch.amountPaise, 0])
+  await actions.transactions.remove(id)
+  expect(balances()).toEqual([0, 0, 0, 0])
 })
