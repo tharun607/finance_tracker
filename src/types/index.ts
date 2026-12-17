@@ -23,7 +23,13 @@ export interface Transfer {
   amountPaise: Paise
 }
 
-export interface Account {
+interface Appearance {
+  archived?: boolean
+  icon?: string | null
+  color?: string | null
+}
+
+export interface Account extends Appearance {
   id: number
   name: string
   type: 'bank' | 'cash' | 'savings' | 'credit'
@@ -31,7 +37,7 @@ export interface Account {
   balancePaise: Paise
 }
 
-export interface Category {
+export interface Category extends Appearance {
   id: number
   name: string
   type: 'income' | 'expense'
@@ -87,6 +93,8 @@ export interface SplitGroup {
 }
 
 export interface SplitExpense extends Expense {
+  // A settlement offsets a previous balance and is excluded from spending.
+  settled?: boolean
   id: number
   groupId: number
   date: string

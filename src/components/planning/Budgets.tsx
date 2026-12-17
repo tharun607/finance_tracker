@@ -123,18 +123,19 @@ export function Budgets() {
       <Label variant="heading">Category budgets</Label>
       <Card style={{ gap: 0, paddingVertical: 0 }}>
         {summary.rows.map(({ category, budget, spent }, index) => (
-          <Touchable key={category.id} onPress={() => setTarget({ category, budget })}
+          <Touchable key={category.id} disabled={category.archived && !budget} onPress={() => setTarget({ category, budget })}
             accessibilityHint={budget ? 'Edit category budget' : 'Set category budget'}
             style={[styles.category, { borderTopColor: c.border, borderTopWidth: index ? StyleSheet.hairlineWidth : 0 }]}>
             <View style={styles.row}>
-              <CategoryIcon name={category.name} size={36} />
+              <CategoryIcon name={category} size={36} />
               <View style={[styles.grow, { gap: spacing.xs }]}>
                 <Label variant="label">{category.name}</Label>
                 <Label variant="small" color={c.muted} style={numeric}>
                   {formatINR(spent)}{budget ? ' of ' + formatINR(budget.limitPaise) : ' spent'}
                 </Label>
               </View>
-              <Ionicons name={budget ? 'pencil-outline' : 'add-circle-outline'} size={20} color={c.primary} />
+              {(!category.archived || budget) &&
+                <Ionicons name={budget ? 'pencil-outline' : 'add-circle-outline'} size={20} color={c.primary} />}
             </View>
             {budget && <Progress spent={spent} limit={budget.limitPaise} />}
           </Touchable>

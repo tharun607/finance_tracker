@@ -31,10 +31,14 @@ export function formatINR(paise: number, compact = false): string {
   return prefix + decimal(amount, true)
 }
 
+export function isUpiId(value: string) {
+  return /^[^@\s]+@[^@\s]+$/.test(value.trim())
+}
+
 export function buildUpiLink(upiId: string, name: string, paise: number, note: string): string {
   assertPaise(paise)
   if (paise <= 0) throw new RangeError('Payment amount must be positive')
-  if (!/^[^@\s]+@[^@\s]+$/.test(upiId.trim()) || !name.trim()) {
+  if (!isUpiId(upiId) || !name.trim()) {
     throw new TypeError('Expected a UPI ID and payee name')
   }
 

@@ -36,13 +36,13 @@ export default function AddTransaction() {
 function Editor({ item }: { item?: Transaction }) {
   const c = useTheme()
   const { accounts, actions, settings, debts } = useAppStore()
-  const initial = accounts.find(a => a.id === item?.accountId) ?? accounts[0]
+  const initial = accounts.find(a => a.id === item?.accountId) ?? accounts.find(a => !a.archived)
   const details = item && getDetails(settings, item, initial?.type ?? 'bank')
   const debt = debts.find(d => d.id === details?.debtId)
   const [type, setType] = useState(item?.type ?? 'expense')
   const [amount, setAmount] = useState(item ? paiseInput(item.amountPaise) : '')
   const [accountId, setAccountId] = useState(initial?.id)
-  const [destination, setDestination] = useState(item?.toAccountId ?? accounts.find(a => a.id !== accountId)?.id)
+  const [destination, setDestination] = useState(item?.toAccountId ?? accounts.find(a => !a.archived && a.id !== accountId)?.id)
   const [categoryId, setCategoryId] = useState(item?.categoryId ?? null)
   const [method, setMethod] = useState(details?.method ?? defaultMethod(initial?.type ?? 'bank'))
   const [date, setDate] = useState(item?.date ?? localDate())

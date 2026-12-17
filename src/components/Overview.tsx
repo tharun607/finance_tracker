@@ -9,13 +9,13 @@ import { formatINR } from '../utils/currency'
 import { monthlySnapshot, outstanding, type FeedItem } from '../utils/dashboard'
 import { months } from '../utils/dates'
 import { paiseInput, parseAmount } from '../utils/calculator'
-import { accountIcons, categoryGlyph } from './icons'
+import { accountGlyph, categoryGlyph } from './icons'
 import { Button, Card, Field, IconButton, Label, Money, Sheet, Touchable } from './ui'
 
 function NetWorth() {
   const c = useTheme()
   const { accounts, debts, debtRepayments, actions } = useAppStore()
-  const total = accounts.reduce((sum, a) => sum + a.balancePaise, 0)
+  const total = accounts.filter(a => !a.archived).reduce((sum, a) => sum + a.balancePaise, 0)
   const { lent, borrowed } = outstanding(debts, debtRepayments)
   const target = c.isDark ? 'light' : 'dark'
   const toggleTheme = () => actions.settings.set('theme', target)
@@ -61,7 +61,7 @@ type AccountFilter = { selected?: number; select: (id?: number) => void }
 
 function AccountCards({ selected, select }: AccountFilter) {
   const c = useTheme()
-  const accounts = useAppStore(s => s.accounts)
+  const accounts = useAppStore(s => s.accounts).filter(a => !a.archived)
   const width = Math.min(190, Math.max(146, useWindowDimensions().width * 0.41))
   return (
     <View style={{ gap: spacing.md }}>
@@ -77,8 +77,7 @@ function AccountCards({ selected, select }: AccountFilter) {
         snapToInterval={width + spacing.md} decelerationRate="fast">
         {accounts.map(account => {
           const active = selected === account.id
-          const [icon, tone] = accountIcons[account.type]
-          const color = c[tone]
+          const { icon, color } = accountGlyph(account, c)
           return (
             <Touchable key={account.id} accessibilityState={{ selected: active }}
               accessibilityHint="Filter recent transactions for this account"
@@ -137,7 +136,7 @@ function BudgetEditor({ setting, budget, close }: { setting: string; budget: num
 
 function Snapshot({ items, month }: { items: FeedItem[]; month: string }) {
   const c = useTheme()
-  const { budgets, settings } = useAppStore()
+  const { budgets, settings, categories } = useAppStore()
   const summary = useMemo(() => monthlySnapshot(items, budgets, month), [items, budgets, month])
   const setting = 'budget:' + month
   const overall = Number(settings[setting])
@@ -177,7 +176,8 @@ function Snapshot({ items, month }: { items: FeedItem[]; month: string }) {
       {!!summary.top.length && (
         <View style={[styles.row, styles.top, { borderTopColor: c.border }]}>
           {summary.top.map(({ name, amount }) => {
-            const glyph = categoryGlyph(name, c)
+            const category = categories.find(cat => cat.type === 'expense' && cat.name === name)
+            const glyph = categoryGlyph(category ?? name, c)
             return (
               <View style={{ flex: 1, gap: 6 }} key={name}>
                 <Ionicons name={glyph.icon} color={glyph.color} size={17} />

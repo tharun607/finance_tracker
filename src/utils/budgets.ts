@@ -17,7 +17,8 @@ export function monthlyBudgets(
   const totals = new Map(categoryTotals(entries).map(row => [row.categoryId, row.amountPaise]))
   const limits = budgets.filter(b => b.month === month)
   const byCategory = new Map(limits.map(b => [b.categoryId, b]))
-  const rows = categories.filter(cat => cat.type === 'expense').map(cat => ({
+  const rows = categories.filter(cat => cat.type === 'expense' &&
+    (!cat.archived || byCategory.has(cat.id) || totals.has(cat.id))).map(cat => ({
     category: cat, budget: byCategory.get(cat.id), spent: totals.get(cat.id) ?? 0,
   })).sort((a, b) => Number(!!b.budget) - Number(!!a.budget) || b.spent - a.spent)
 

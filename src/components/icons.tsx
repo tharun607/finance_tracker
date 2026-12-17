@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { View } from 'react-native'
-import type { Account } from '../types'
+import type { Account, Category } from '../types'
 import { useTheme, type Palette } from '../theme'
 import type { IconName } from './ui'
 
@@ -25,12 +25,22 @@ const categories = new Map<string, Glyph>(Object.entries<Glyph>({
   Transfer: ['swap-horizontal', 'blue'],
 }))
 
-export function categoryGlyph(name: string, c: Palette) {
-  const [icon, tone] = categories.get(name) ?? ['pricetags-outline', 'primary']
-  return { icon, color: c[tone] }
+function glyph([fallback, tone]: Glyph, c: Palette, item?: Category | Account) {
+  const icon = item?.icon && Object.prototype.hasOwnProperty.call(Ionicons.glyphMap, item.icon) ? item.icon as IconName : fallback
+  return { icon, color: item?.color ?? c[tone] }
 }
 
-export function CategoryIcon({ name, size = 40 }: { name: string; size?: number }) {
+export function accountGlyph(account: Account, c: Palette) {
+  return glyph(accountIcons[account.type], c, account)
+}
+
+export function categoryGlyph(category: string | Category, c: Palette) {
+  const name = typeof category === 'string' ? category : category.name
+  return glyph(categories.get(name) ?? ['pricetags-outline', 'primary'], c,
+    typeof category === 'string' ? undefined : category)
+}
+
+export function CategoryIcon({ name, size = 40 }: { name: string | Category; size?: number }) {
   const { icon, color } = categoryGlyph(name, useTheme())
   return (
     <View style={{

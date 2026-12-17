@@ -7,11 +7,12 @@ import { numeric, spacing, useTheme } from '../theme'
 import { formatINR } from '../utils/currency'
 import { type FeedItem, type Filters } from '../utils/dashboard'
 import { normalizeTags } from '../utils/transactionDetails'
-import { accountIcons, CategoryIcon } from './icons'
+import { accountGlyph, CategoryIcon } from './icons'
 import { Button, Chip, Field, Label, Sheet, Touchable } from './ui'
 
 export function TransactionRow({ item }: { item: FeedItem }) {
   const c = useTheme()
+  const category = useAppStore(s => s.categories.find(cat => cat.id === item.categoryId))
   const sign = item.type === 'expense' ? '−' : item.type === 'income' ? '+' : ''
   const color = item.type === 'income' ? c.positive : item.type === 'expense' ? c.text : c.blue
   const title = item.destination ? item.account + ' → ' + item.destination : item.category
@@ -20,7 +21,7 @@ export function TransactionRow({ item }: { item: FeedItem }) {
     <Touchable style={[styles.transaction, { backgroundColor: c.surface }]}
       accessibilityHint="Edit transaction"
       onPress={() => router.push({ pathname: '/add-transaction', params: { id: item.id } })}>
-      <CategoryIcon name={item.category} />
+      <CategoryIcon name={category ?? item.category} />
       <View style={{ flex: 1, gap: 5 }}>
         <View style={styles.row}>
           <Label variant="label" numberOfLines={1} style={{ flex: 1 }}>{title}</Label>
@@ -73,7 +74,7 @@ function FilterSheet({ items, filters, apply, close }: FilterProps & { close: ()
       <Label variant="label">Account</Label>
       <View style={styles.wrap}>
         {accounts.map(a => (
-          <Chip key={a.id} icon={accountIcons[a.type][0]} label={a.name} selected={draft.accountId === a.id}
+          <Chip key={a.id} icon={accountGlyph(a, c).icon} label={a.name} selected={draft.accountId === a.id}
             onPress={() => setDraft({ ...draft, accountId: draft.accountId === a.id ? undefined : a.id })} />
         ))}
       </View>

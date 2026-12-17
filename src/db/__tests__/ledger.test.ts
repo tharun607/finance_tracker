@@ -1,36 +1,10 @@
-import type { SQLInputValue } from 'node:sqlite'
 import { useAppStore } from '../../store/useAppStore'
 import { localDate } from '../../utils/dates'
 import { detailsKey, getDetails } from '../../utils/transactionDetails'
 import { getDatabase, migrate } from '../database'
 import { createRepositories } from '../repositories'
 
-jest.mock('expo-sqlite', () => ({
-  async openDatabaseAsync() {
-    const { DatabaseSync } = jest.requireActual<typeof import('node:sqlite')>('node:sqlite')
-    const db = new DatabaseSync(':memory:', { enableForeignKeyConstraints: false })
-    return {
-      execAsync: async (sql: string) => db.exec(sql),
-      closeAsync: async () => db.close(),
-      getAllAsync: async (sql: string, ...args: SQLInputValue[]) => db.prepare(sql).all(...args),
-      getFirstAsync: async (sql: string, ...args: SQLInputValue[]) => db.prepare(sql).get(...args) ?? null,
-      async runAsync(sql: string, ...args: SQLInputValue[]) {
-        const { changes, lastInsertRowid } = db.prepare(sql).run(...args.flat())
-        return { changes, lastInsertRowId: lastInsertRowid }
-      },
-      async withTransactionAsync(task: () => Promise<void>) {
-        db.exec('BEGIN')
-        try {
-          await task()
-          db.exec('COMMIT')
-        } catch (error) {
-          db.exec('ROLLBACK')
-          throw error
-        }
-      },
-    }
-  },
-}))
+jest.mock('expo-sqlite', () => require('../testDatabase'))
 
 const state = useAppStore.getState
 const { actions, load } = state()

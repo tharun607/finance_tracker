@@ -1,7 +1,12 @@
+import type { SQLiteDatabase } from 'expo-sqlite'
 import { create } from 'zustand'
+import { backup, restore, reset, transactionsCsv } from '../db/backup'
 import { getDatabase } from '../db/database'
-import { createRepositories, type Draft, type Repositories } from '../db/repositories'
-import type { Debt, RecurringRule, Transaction } from '../types'
+import { recordDebt, repay, settleTransfer } from '../db/debts'
+import { seedDemo } from '../db/demoSeeder'
+import { createRepositories, type Draft, type Repositories, type RepositoryData } from '../db/repositories'
+import type { Debt, DebtRepayment, RecurringRule, Transaction, Transfer } from '../types'
+import { isUpiId } from '../utils/currency'
 import { localDate } from '../utils/dates'
 import { advanceRule } from '../utils/recurrence'
 import {
@@ -13,14 +18,13 @@ import {
 } from '../utils/transactionDetails'
 
 type Key = keyof Repositories
-type Data = { [K in Key]: Awaited<ReturnType<Repositories[K]['list']>> }
 type Mutations<T> = {
   create(input: T): Promise<number>
   update(id: number, input: T): Promise<void>
   remove(id: number): Promise<void>
 }
 
-const initial: Data = {
+const initial: RepositoryData = {
   accounts: [],
   categories: [],
   transactions: [],
@@ -80,14 +84,14 @@ function makeActions(run: <T>(operation: (db: Repositories) => Promise<T>, keys:
 
   // Serialize the whole SQLite transaction, then publish one coherent store refresh.
   function writeLedger<T>(
-    operation: (db: Repositories) => Promise<T>,
+    operation: (db: Repositories, connection: SQLiteDatabase) => Promise<T>,
     keys: Key[] = ['transactions', 'accounts', 'settings', 'debts', 'debtRepayments'],
   ) {
     return run(async (db) => {
       const connection = await getDatabase()
       let result!: T
       await connection.withTransactionAsync(async () => {
-        result = await operation(db)
+        result = await operation(db, connection)
       })
       return result
     }, keys)
@@ -163,18 +167,47 @@ function makeActions(run: <T>(operation: (db: Repositories) => Promise<T>, keys:
           return transactionId
         }, ['transactions', 'accounts', 'recurringRules', 'settings']),
     },
-    debts: mutations((db) => db.debts, 'debts', 'debtRepayments'),
-    debtRepayments: mutations((db) => db.debtRepayments, 'debtRepayments'),
-    splitGroups: mutations((db) => db.splitGroups, 'splitGroups', 'splitExpenses'),
+    debts: {
+      ...mutations((db) => db.debts, 'debts', 'debtRepayments'),
+      create: (input: Draft<Debt>, accountId?: number) =>
+        writeLedger(db => recordDebt(db, input, accountId)),
+    },
+    debtRepayments: {
+      ...mutations((db) => db.debtRepayments, 'debtRepayments'),
+      create: (input: Draft<DebtRepayment>, accountId?: number) =>
+        writeLedger(db => repay(db, input, accountId)),
+    },
+    splitGroups: {
+      ...mutations((db) => db.splitGroups, 'splitGroups', 'splitExpenses'),
+      settle: (groupId: number, transfer: Transfer) =>
+        writeLedger(db => settleTransfer(db, groupId, transfer), ['splitExpenses']),
+    },
     splitExpenses: mutations((db) => db.splitExpenses, 'splitExpenses'),
+    data: {
+      backup: () => run(backup, []),
+      csv: () => run(transactionsCsv, []),
+      restore: (json: string) => writeLedger((db, connection) => restore(db, connection, json), allKeys),
+      reset: () => writeLedger((_, connection) => reset(connection), allKeys),
+      seed: () => writeLedger(async (db, connection) => {
+        await reset(connection)
+        await seedDemo(db)
+      }, allKeys),
+    },
     settings: {
+      setProfile: (name: string, upiId: string) => writeLedger(async db => {
+        if (upiId.trim() && (!name.trim() || !isUpiId(upiId))) {
+          throw new Error('Enter your name and a valid UPI ID.')
+        }
+        await db.settings.set('name', name.trim())
+        await db.settings.set('upiId', upiId.trim())
+      }, ['settings']),
       set: (key: string, value: string) => run((db) => db.settings.set(key, value), ['settings']),
       remove: (key: string) => run((db) => db.settings.remove(key), ['settings']),
     },
   }
 }
 
-type AppState = Data & {
+type AppState = RepositoryData & {
   ready: boolean
   load(): Promise<void>
   actions: ReturnType<typeof makeActions>
@@ -208,7 +241,7 @@ export const useAppStore = create<AppState>((set, get) => {
     actions: makeActions((operation, keys) =>
       enqueue(async (db) => {
         const result = await operation(db)
-        await refresh(db, get().ready ? keys : allKeys)
+        if (keys.length) await refresh(db, get().ready ? keys : allKeys)
         return result
       }),
     ),

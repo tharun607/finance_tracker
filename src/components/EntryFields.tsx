@@ -7,7 +7,7 @@ import { evaluateAmount } from '../utils/calculator'
 import { formatINR } from '../utils/currency'
 import { normalizeTags } from '../utils/transactionDetails'
 import { AmountPad } from './AmountPad'
-import { accountIcons, categoryGlyph } from './icons'
+import { accountGlyph, categoryGlyph } from './icons'
 import { Card, Chip, Field, Label, Touchable } from './ui'
 
 type Input<T> = { value: T; onChange: (next: T) => void }
@@ -58,9 +58,9 @@ export function CategoryGrid({ value, onChange, type }: Input<number | null> & {
     <View style={{ gap: spacing.md }}>
       <Label variant="label">Category</Label>
       <View style={styles.grid}>
-        {categories.filter(cat => cat.type === type).map(cat => {
+        {categories.filter(cat => cat.type === type && (!cat.archived || value === cat.id)).map(cat => {
           const selected = value === cat.id
-          const { icon, color } = categoryGlyph(cat.name, c)
+          const { icon, color } = categoryGlyph(cat, c)
           return (
             <Touchable key={cat.id} accessibilityState={{ selected }}
               onPress={() => onChange(selected ? null : cat.id)} style={styles.tile}>
@@ -81,13 +81,14 @@ export function CategoryGrid({ value, onChange, type }: Input<number | null> & {
 export function AccountPicker({ value, onChange, title, exclude }: {
   value?: number; onChange: (a: Account) => void; title: string; exclude?: number
 }) {
+  const c = useTheme()
   const accounts = useAppStore(s => s.accounts)
   return (
     <View style={{ gap: spacing.md }}>
       <Label variant="label">{title}</Label>
       <View style={styles.wrap}>
-        {accounts.map(a => (
-          <Chip key={a.id} label={a.name} icon={accountIcons[a.type][0]} selected={a.id === value}
+        {accounts.filter(a => !a.archived || value === a.id).map(a => (
+          <Chip key={a.id} label={a.name} icon={accountGlyph(a, c).icon} selected={a.id === value}
             disabled={a.id === exclude} onPress={() => onChange(a)} />
         ))}
       </View>

@@ -20,7 +20,8 @@ export function CategoryBreakdown({ entries, total, title }: Props) {
   const colors = [c.primary, c.blue, c.gold, c.violet, c.negative,
     '#26ABC6', '#DB789F', '#A0BA49', '#E8864D', '#778AE0', '#4BAB8C', '#A28A72']
   const rows = categoryTotals(entries).map(({ categoryId, amountPaise, percentage }, i) => ({
-    categoryId, percentage, value: amountPaise, color: colors[i % colors.length],
+    categoryId, percentage, value: amountPaise,
+    color: categories.find(cat => cat.id === categoryId)?.color ?? colors[i % colors.length],
     name: categories.find(cat => cat.id === categoryId)?.name ?? 'Uncategorised',
     onPress: () => setSelected(categoryId),
   }))

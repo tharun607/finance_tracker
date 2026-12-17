@@ -83,7 +83,7 @@ export function RecurringBills() {
         return (
           <Card key={rule.id}>
             <View style={styles.row}>
-              <CategoryIcon name={category?.name ?? 'Uncategorised'} />
+              <CategoryIcon name={category ?? 'Uncategorised'} />
               <View style={styles.grow}>
                 <Label variant="label" numberOfLines={2}>{name}</Label>
                 <Label variant="small" color={c.muted}>
@@ -124,7 +124,7 @@ function BillEditor({ rule, today, onClose }: { rule?: RecurringRule; today: str
   const accounts = useAppStore(s => s.accounts)
   const [name, setName] = useState(rule?.note ?? '')
   const [amount, setAmount] = useState(rule ? paiseInput(rule.amountPaise) : '')
-  const [accountId, setAccountId] = useState(rule?.accountId ?? accounts[0]?.id)
+  const [accountId, setAccountId] = useState(rule?.accountId ?? accounts.find(a => !a.archived)?.id)
   const [categoryId, setCategoryId] = useState(rule?.categoryId ?? null)
   const [frequency, setFrequency] = useState(rule?.frequency ?? 'monthly')
   const [nextDate, setNextDate] = useState(rule?.nextDate ?? today)
@@ -148,7 +148,7 @@ function BillEditor({ rule, today, onClose }: { rule?: RecurringRule; today: str
     const amountPaise = parseAmount(amount)
     if (!name.trim()) return setError('Enter a bill name.')
     if (!amountPaise) return setError('Enter a valid bill amount.')
-    if (!accounts.some(a => a.id === accountId)) return setError('Choose an account.')
+    if (accountId === undefined || !accounts.some(a => a.id === accountId && !a.archived)) return setError('Choose an account.')
     const bill = {
       type: 'expense' as const, note: name.trim(), amountPaise, accountId,
       categoryId, toAccountId: null, frequency, nextDate, active: true,

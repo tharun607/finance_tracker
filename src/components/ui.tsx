@@ -96,7 +96,9 @@ export function Field({ style, ...props }: TextInputProps) {
   )
 }
 
-export function Sheet({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+export function Sheet({ title, children, onClose, contentKey }: {
+  title: string; children: ReactNode; onClose: () => void; contentKey?: string
+}) {
   const c = useTheme()
   const insets = useSafeAreaInsets()
   return (
@@ -107,10 +109,10 @@ export function Sheet({ title, children, onClose }: { title: string; children: R
           style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim }]} />
         <View style={[styles.sheet, { backgroundColor: c.background }]}>
           <View style={styles.sheetHeader}>
-            <Label variant="heading">{title}</Label>
+            <Label variant="heading" style={{ flexShrink: 1 }}>{title}</Label>
             <IconButton label="Close" name="close" onPress={onClose} />
           </View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{
+          <ScrollView key={contentKey} keyboardShouldPersistTaps="handled" contentContainerStyle={{
             gap: spacing.lg, paddingHorizontal: spacing.page, paddingBottom: insets.bottom + spacing.xl,
           }}>
             {children}

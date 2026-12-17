@@ -46,6 +46,17 @@ const onWrite = (table: string, sql: string) =>
     )
     .join('\n')
 
+export const defaults = `
+  INSERT INTO accounts (name, type, openingBalancePaise, balancePaise) VALUES
+    ('UPI / Bank', 'bank', 0, 0), ('Cash', 'cash', 0, 0),
+    ('Savings', 'savings', 0, 0), ('Credit Card', 'credit', 0, 0);
+  INSERT INTO categories (name, type) VALUES
+    ('Food & Dining', 'expense'), ('Groceries', 'expense'), ('Transport', 'expense'),
+    ('Hostel/Rent', 'expense'), ('Utilities', 'expense'), ('Shopping', 'expense'),
+    ('Health', 'expense'), ('Entertainment', 'expense'), ('Education', 'expense'),
+    ('Subscriptions', 'expense'), ('Salary/Allowance', 'income'), ('Misc', 'expense');
+`
+
 export const migrations: string[] = [
   `
   CREATE TABLE accounts (
@@ -158,13 +169,25 @@ export const migrations: string[] = [
 
   CREATE TABLE app_settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
 
-  INSERT INTO accounts (name, type, openingBalancePaise, balancePaise) VALUES
-    ('UPI / Bank', 'bank', 0, 0), ('Cash', 'cash', 0, 0),
-    ('Savings', 'savings', 0, 0), ('Credit Card', 'credit', 0, 0);
-  INSERT INTO categories (name, type) VALUES
-    ('Food & Dining', 'expense'), ('Groceries', 'expense'), ('Transport', 'expense'),
-    ('Hostel/Rent', 'expense'), ('Utilities', 'expense'), ('Shopping', 'expense'),
-    ('Health', 'expense'), ('Entertainment', 'expense'), ('Education', 'expense'),
-    ('Subscriptions', 'expense'), ('Salary/Allowance', 'income'), ('Misc', 'expense');
+  ${defaults}
+`,
+  `
+  ${['accounts', 'categories'].map(table => `
+    ALTER TABLE ${table} ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1));
+    ALTER TABLE ${table} ADD COLUMN icon TEXT;
+    ALTER TABLE ${table} ADD COLUMN color TEXT;
+  `).join('')}
+  ALTER TABLE split_expenses ADD COLUMN settled INTEGER NOT NULL DEFAULT 0 CHECK (settled IN (0, 1));
+
+  CREATE TRIGGER archive_account BEFORE UPDATE OF archived ON accounts WHEN NEW.archived = 1 BEGIN
+    SELECT RAISE(ABORT, 'Keep at least one active account')
+      WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE id <> NEW.id AND archived = 0);
+    SELECT RAISE(ABORT, 'Change the account on active bills before archiving')
+      WHERE EXISTS (SELECT 1 FROM recurring_rules WHERE active AND (accountId = NEW.id OR toAccountId = NEW.id));
+  END;
+  CREATE TRIGGER archive_category BEFORE UPDATE OF archived ON categories WHEN NEW.archived = 1 BEGIN
+    SELECT RAISE(ABORT, 'Change the category on active bills before archiving')
+      WHERE EXISTS (SELECT 1 FROM recurring_rules WHERE active AND categoryId = NEW.id);
+  END;
 `,
 ]
